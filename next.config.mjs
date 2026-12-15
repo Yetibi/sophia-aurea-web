@@ -2,6 +2,10 @@
 const nextConfig = {
   reactStrictMode: true,
   images: {
+    // Sin optimizador de Vercel: su cuota gratuita se agotó (dic 2026) y cada
+    // imagen respondía 402. Las fotos de producto ya llegan reducidas desde
+    // /api/foto (miniaturas de OneDrive) y las de /public son livianas.
+    unoptimized: true,
     formats: ["image/avif", "image/webp"],
     minimumCacheTTL: 86400,
     // El catálogo se reenvía bajo /catalogo, así que su logo lo optimiza

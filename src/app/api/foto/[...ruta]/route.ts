@@ -15,7 +15,27 @@ import { graphJson, obtenerToken, usuarioOneDrive, carpetasDeFotos, GRAPH } from
  *   3. solo el nombre del archivo dentro de cada carpeta de PHOTOS_FOLDER
  *
  * Así el sitio tolera que el Excel guarde la ruta con o sin prefijo.
+ *
+ * Se entrega una miniatura de OneDrive (máx. 1600 px) y no el original:
+ * los originales pesan ~8 MB y el sitio ya no pasa las fotos por el
+ * optimizador de Vercel (su cuota gratuita se agotó en dic 2026 y dejó el
+ * sitio sin fotos). Si OneDrive no genera la miniatura, se cae al original.
  */
+
+/** Tamaños de miniatura en orden de preferencia (Graph: c{ancho}x{alto} o "large" ≈ 800 px). */
+const MINIATURAS = ["c1600x1600", "large"];
+
+async function pedirMiniatura(upn: string, id: string): Promise<Response | null> {
+  const token = await obtenerToken();
+  for (const tamano of MINIATURAS) {
+    const res = await fetch(
+      `${GRAPH}/users/${encodeURIComponent(upn)}/drive/items/${encodeURIComponent(id)}/thumbnails/0/${tamano}/content`,
+      { headers: { Authorization: `Bearer ${token}` }, next: { revalidate: 3600 } },
+    );
+    if (res.ok && res.body) return res;
+  }
+  return null;
+}
 
 const TIPOS: Record<string, string> = {
   jpg: "image/jpeg",
@@ -26,6 +46,7 @@ const TIPOS: Record<string, string> = {
 };
 
 type DriveItem = {
+  id?: string;
   "@microsoft.graph.downloadUrl"?: string;
   file?: { mimeType?: string };
 };
@@ -79,6 +100,19 @@ export async function GET(
     const endpoint = `/users/${encodeURIComponent(upn)}/drive/root:/${codificarRuta(rutaRelativa)}`;
     try {
       const item = await graphJson<DriveItem>(endpoint, { revalidar: 3600 });
+
+      const miniatura = item.id ? await pedirMiniatura(upn, item.id) : null;
+      if (miniatura) {
+        return new NextResponse(miniatura.body, {
+          status: 200,
+          headers: {
+            "Content-Type": miniatura.headers.get("content-type") ?? "image/jpeg",
+            "Cache-Control":
+              "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800",
+          },
+        });
+      }
+
       const enlace = item["@microsoft.graph.downloadUrl"];
 
       const respuesta = enlace
